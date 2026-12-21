@@ -1,0 +1,61 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Phone-friendly: you may upload only this workflow + project.zip.
+      # If project.zip exists it is unpacked and built; otherwise the repo root is built.
+      - name: Locate project
+        run: |
+          if [ -f project.zip ]; then
+            rm -rf _src && mkdir _src && unzip -q project.zip -d _src
+            DIR=$(dirname "$(find _src -name settings.gradle | head -1)")
+          else
+            DIR=.
+          fi
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Building in: $DIR"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug -PbuildNumber=${{ github.run_number }} --stacktrace
+
+      - name: Collect APK
+        run: |
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" FloatingMail.apk
+          ls -la FloatingMail.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloatingMail-apk
+          path: FloatingMail.apk
+
+      # Direct-download APK on the Releases page (easier than the zipped artifact on a phone).
+      - name: Publish release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Floating Mail build ${{ github.run_number }}
+          files: FloatingMail.apk
